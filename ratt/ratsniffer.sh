@@ -1,28 +1,35 @@
 #!/usr/bin/env bash
 
 
-script_dir=$(dirname "$(readlink -f "$0")")
 script_path="$(readlink -f "$0")"
-capture_dir="$script_dir/captures"
-link_path="/usr/local/bin/ratsniffer"
+install_path="/usr/local/bin/ratsniffer"
+
+real_user="${SUDO_USER:-$USER}"
+real_home=$(getent passwd "$real_user" | cut -d: -f6)
+capture_dir="$real_home/ratsniffer_captures"
+
 mkdir -p "$capture_dir"
+[ -n "$SUDO_USER" ] && chown -h "$SUDO_USER" "$capture_dir"
 
 clear
 root_perms=$EUID
 local_ip=$(ip -4 -br a show up | grep -v '^lo' | awk '{print $3}' | cut -d/ -f1 | head -n 1)
-version_num="0.2"
+version_num="0.2.1"
 version_name="Rabid"
 last_updated="3/12/2026"
 improper_syntax_msg="Incorrect syntax, use help or syntax for usage - syntax_h (cmdname)"
 
+
 if [ "$root_perms" -eq 0 ]; then
-	if [ "$(readlink "$link_path")" != "$script_path" ]; then
-		chmod +x "$script_path"
-		ln -sf "$script_path" "$link_path"
-		echo "Installed 'ratsniffer' command -> $script_path"
-		echo "From now on, feel free to run 'sudo ratsniffer' instead of executing the bash script."
-	fi
+    if ! cmp -s "$script_path" "$install_path"; then
+        rm -f "$install_path"
+        install -m 755 -o root -g root "$script_path" "$install_path"
+        echo "Installed 'ratsniffer' command -> $install_path"
+        echo "From now on, run 'sudo ratsniffer'. After editing the script, run it once with sudo bash to update the installed copy."
+    fi
 fi
+
+
 
 show_banner() {
   local grey=$'\e[1;37m' pink=$'\e[1;35m' reset=$'\e[0m'
@@ -71,7 +78,7 @@ echo "$file"
 
 if [ "$option" = "-s" ]; then
 tcpdump -i any port "$port" -w "$file" --print
-[ -n "$SUDO_USER" ] && chown "$SUDO_USER" "$file"
+[ -n "$SUDO_USER" ] && chown -h "$SUDO_USER" "$file"
 echo "Capture saved to: $file"
 else
 tcpdump -i any port "$port"
