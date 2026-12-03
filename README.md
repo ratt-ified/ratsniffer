@@ -1,10 +1,42 @@
-RATSNIFFER
+# RATSNIFFER
 
-Ratsniffer is a user-friendly bash script designed to assist with firework configuration and general network shenanigans. Only usable in Linux (obviously) and coded entirely in an Ubuntu environment. As the name suggests, it's capable of packet sniffing, firewall junk, and a whole lot of other stuff that anybody new to network configuration would find really useful.
 
-NOTE: Ratsniffer will only run EXPLICITLY on Ubuntu/Debian and - likely - distros derived from these sources.
+Ratsniffer is a user-friendly bash script designed to assist with firewall configuration and general network shenanigans. Only usable in Linux (obviously) and coded entirely in an Ubuntu environment. As the name suggests, it's capable of packet sniffing, firewall junk, and a whole lot of other stuff that anybody new to network configuration would find really useful.
+
+
+It essentially works as a 'hub' rather than its own independent tool, allowing complex and long-dragging commands to be simplified in a clean, tidy, and readable format, allowing versatility to both casual users trying to get into networking and more advanced users configuring a firewall.
+
+
+Use 'help' to get started. If the tool seems relatively incomplete, that's because it is. Version 0 "Rabid" serves more as a beta test launch, and feedback is not only appreciated but also welcomed.
+
+
+For first launch, run it as 'sudo bash ./ratsniffer.sh'
+
+
+
+## NOTES
+
+
+Ratsniffer will only run EXPLICITLY on Ubuntu/Debian and - likely - distros derived from these sources.
 Ratsniffer installs a couple packages on launch and also establishes a symlink, that way it can be run simply with 'sudo ratsniffer' rather than having to run the bash file every time.
-The packages being installed can be found near the bottom of the script, marked as '##fetch any missing dependencies.'
-Alternatively, you can find them in the REQUIRED_PACKAGES variable.
+The packages being installed can be found in the REQUIRED_PACKAGES variable.
 
-Use 'help' to get started.
+
+Be careful when enabling firewall over SSH. If no SSH rule exists, you can - and likely will - lock yourself out. Ratsniffer does warn you, but it's worth double-checking with 'fwc -a 22' first.
+
+
+'sniff <port> -s' saves .pcap files to captures/, which can be easily accessed through Wireshark.
+
+
+## LICENSE
+
+
+This GitHub project is licensed under GPL-3.0, see LICENSE. To tl;dr, use and modify the project if you want, but credit me.
+
+
+
+
+
+
+
+
