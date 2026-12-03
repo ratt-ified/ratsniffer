@@ -31,7 +31,7 @@ Be careful when enabling firewall over SSH. If no SSH rule exists, you can - and
 ## LICENSE
 
 
-This GitHub project is licensed under GPL-3.0, see LICENSE. To tl;dr, use and modify the project if you want, but credit me.
+This GitHub project is licensed under GPL-3.0, see LICENSE. To tl;dr, use and modify the project if you want, but credit me. Any version you share must stay open source under GPL-3.0. It isn't exactly fair if Mousesmeller is closed source, is it?
 
 
 
