@@ -13,7 +13,7 @@ local_ip=$(ip -4 -br a show up | grep -v '^lo' | awk '{print $3}' | cut -d/ -f1 
 version_num="0.2"
 version_name="Rabid"
 last_updated="3/12/2026"
-improper_syntax_msg="Incorrect syntax, use help or syntax for usage - syntax (cmdname)"
+improper_syntax_msg="Incorrect syntax, use help or syntax for usage - syntax_h (cmdname)"
 
 if [ "$root_perms" -eq 0 ]; then
 	if [ "$(readlink "$link_path")" != "$script_path" ]; then
@@ -169,7 +169,7 @@ read -r flag port <<< "$1"
 	--loglevel) check_value "$port" || return
 		    ufw logging "$port"  ;;
 	--logs) show_logs_fw ;;
-        "")    ;;  # empty line, just re-prompt ;;
+        "") echo "$improper_syntax_msg"   ;;  # empty line, just re-prompt ;;
         *)     echo "Unknown argument: $flag, check syntax_h" ;;
     esac
 }
@@ -198,7 +198,7 @@ case "$cmd_help" in
 fwc) echo "Syntax: -a <port> (allow) // -b <port> (block) // -d <rule> ((firewall rules can be found by using status command)) (delete) // --enable (enable firewall) // --disable (disable firewall // --enablelogs (enables firewall logs) // --disablelogs (disables firewall logs) // --loglevel <low|medium|high> // --logs // -B <ipaddress> (blocks ip, like -b but for ip addresses) " ;;
 sniff) echo "Syntax: sniff <port> // sniff <port> -s (saves to captures/)" ;;
 ports) echo "Syntax: ports // ports -a (shows programs)" ;;
-"") ;; #empty line, just re-prompt
+*) echo "No syntax info for that command." ;;
 esac
 }
 
