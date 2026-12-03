@@ -12,7 +12,7 @@ root_perms=$EUID
 local_ip=$(ip -4 -br a show up | grep -v '^lo' | awk '{print $3}' | cut -d/ -f1 | head -n 1)
 version_num="0.2"
 version_name="Rabid"
-last_updated="2/12/2026"
+last_updated="3/12/2026"
 improper_syntax_msg="Incorrect syntax, use help or syntax for usage - syntax (cmdname)"
 
 if [ "$root_perms" -eq 0 ]; then
@@ -56,14 +56,57 @@ return 0
 
 
 sniff_port_func() {
-if [ -z "$1" ]; then
+local port option
+read -r port option <<< "$1"
+
+if [ -z "$port" ]; then
 	echo "Usage: sniff <port number>"
 	return
 fi
-tcpdump -i any port "$1"
+
+local timestamp file
+timestamp=$(date +%Y-%m-%d_%H-%M-%S)
+file="$capture_dir/ratsniffer_${port}_${timestamp}.pcap"
+echo "$file"
+
+if [ "$option" = "-s" ]; then
+tcpdump -i any port "$port" -w "$file" --print
+[ -n "$SUDO_USER" ] && chown "$SUDO_USER" "$file"
+echo "Capture saved to: $file"
+else
+tcpdump -i any port "$port"
+fi
 }
 
 
+show_logs_fw() {
+local log_file="/var/log/ufw.log"
+
+if [ ! -f "$log_file" ]; then
+echo "No ufw log found, is logging enabled? (fwc --enablelogs)"
+return
+fi
+
+grep "UFW BLOCK" "$log_file" | tail -n 20
+}
+
+
+ssh_log() {
+local auth_file="/var/log/auth.log" results
+
+if [ -f "$auth_file" ]; then
+results=$(grep -E "Failed|Invalid user" "$auth_file" | tail -n 20)
+else
+results=$(journalctl -u ssh | grep -E "Failed|Invalid user" | tail -n 20)
+fi
+
+if [ -z "$results" ]; then
+echo "No failed ssh attempts found."
+else
+echo "$results"
+fi
+
+}
 
 
 version_paste() {
@@ -81,9 +124,10 @@ help_list() {
  echo "Status - Generic firewall status command - status"
  echo "Netstat / Show ports - Does what it says on the tin - netstat|ports (-a = Advanced)"
  echo "My IP - Shows your own IPs, helpful if you use tailscale for SSH - ips|ip|myip"
- echo "Port Sniffing / Sniff - Sniffs network traffic on a selected port, works well with netstat - sniff $portnumber"
- echo "Firewall Controls - Allows you to configure firewall rules - fwc"
- echo "Syntax Help - Provides a handy way to collect syntax rules for commands - syntax_h $cmdnamehere"
+ echo "Port Sniffing / Sniff - Sniffs network traffic on a selected port, works well with netstat - sniff <portnumber> [-s]"
+ echo "Firewall Control - Allows you to configure firewall rules - fwc"
+ echo "Syntax Help - Provides a handy way to collect syntax rules for commands - syntax_h <cmdnamehere>"
+ echo "SSH Logs - Scans ssh logs to detect failed or invalid user attempts - sshlog"
 
 }
 
@@ -104,27 +148,38 @@ read -r flag port <<< "$1"
 ## note to self - port is just the name for the second argument, not strictly only for ports as shown with -d
 ## i could change it but i think we both know i probably wont
 
-if [ -z "$port" ]; then
-echo "$improper_syntax_msg"
-return
-fi
 
     case "$flag" in
         -a) check_value "$port" || return
 	    ufw allow "$port" ;;
 	-b) check_value "$port" || return
 	    ufw deny "$port" ;;
+	-B) check_value "$port" || return
+	    ufw insert 1 deny from "$port" ;;
 	-d) check_value "$port" || return
 	    ufw delete "$port" ;;
-	--enable) ufw enable ;;
-	--disable) read -rp "Disable the firewall? (y/N)" answer
+	--enable) ssh_check_fwc ;;
+	--disable) read -rp "Disable the firewall? (y/N) " answer
 		   case "$answer" in
 			y|Y) ufw disable ;;
 			*) echo "Cancelled, firewall still on." ;;
-		  esac ;; ## reusable internal case, really handy for future confirmation messages
+		   esac ;; ## reusable internal case, really handy for future confirmation messages
+	--enablelogs) ufw logging on ;;
+	--disablelogs) ufw logging off ;;
+	--loglevel) check_value "$port" || return
+		    ufw logging "$port"  ;;
+	--logs) show_logs_fw ;;
         "")    ;;  # empty line, just re-prompt ;;
         *)     echo "Unknown argument: $flag, check syntax_h" ;;
     esac
+}
+
+
+ssh_check_fwc() {
+if ! ufw show added | grep -q "22"; then
+	echo "WARNING: no SSH rule found, you may lose remote access if that's what you're using!"
+fi
+ufw enable
 }
 
 
@@ -140,8 +195,9 @@ fi
 
 
 case "$cmd_help" in
-fwc) echo "Syntax: -a $port (allow) // -b $port (block) // -d $rule ((firewall rules can be found by using status command)) (delete)" ;;
-netstat|ports) echo "Syntax: -a (advanced)" ;;
+fwc) echo "Syntax: -a <port> (allow) // -b <port> (block) // -d <rule> ((firewall rules can be found by using status command)) (delete) // --enable (enable firewall) // --disable (disable firewall // --enablelogs (enables firewall logs) // --disablelogs (disables firewall logs) // --loglevel <low|medium|high> // --logs // -B <ipaddress> (blocks ip, like -b but for ip addresses) " ;;
+sniff) echo "Syntax: sniff <port> // sniff <port> -s (saves to captures/)" ;;
+ports) echo "Syntax: ports // ports -a (shows programs)" ;;
 "") ;; #empty line, just re-prompt
 esac
 }
@@ -195,6 +251,8 @@ while true; do
 	syntax_h) syntax_help "$args" ;;
 	fwc) firewall_allow_and_block "$args" "$args" ;;
 	ratt) ratt_mascot_load ;;
+	qwertyuiop|qwerty|asdfghjkl|zxcvbnm) echo "Bored? Try the 'ratt' command!" ;;
+	sshlog) ssh_log ;;
         exit|quit) break ;;
         "")    ;;  # empty line, just re-prompt
         *)     echo "Unknown command: $cmd" ;;
