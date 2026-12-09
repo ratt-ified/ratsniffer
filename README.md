@@ -18,15 +18,18 @@ For first launch, run it as 'sudo bash ./ratsniffer.sh'
 
 
 Ratsniffer will only run EXPLICITLY on Ubuntu/Debian and - likely - distros derived from these sources.
-Ratsniffer installs a couple packages on launch and also establishes a symlink, that way it can be run simply with 'sudo ratsniffer' rather than having to run the bash file every time.
+Ratsniffer installs a couple packages on launch and also creates a root-owned copy of itself to /usr/local/bin, that way it can be run simply with 'sudo ratsniffer' rather than having to run the bash file every time.
 The packages being installed can be found in the REQUIRED_PACKAGES variable.
 
 
 Be careful when enabling firewall over SSH. If no SSH rule exists, you can - and likely will - lock yourself out. Ratsniffer does warn you, but it's worth double-checking with 'fwc -a 22' first.
 
 
-'sniff <port> -s' saves .pcap files to captures/, which can be easily accessed through Wireshark.
+'sniff <port> -s' saves .pcap files to captures/, which can be easily accessed through Wireshark or read with 'readcap'.
 
+'fwc --backup' saves your firewall rules to /var/backups/ratsniffer_backups (root-only), and 'fwc --restore' lists or restores them.
+
+Use 'help' for the command list, and 'syntax_h <command>' for a command's full options.
 
 ## LICENSE
 
