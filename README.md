@@ -34,8 +34,14 @@ Be careful when enabling firewall over SSH. If no SSH rule exists, you can - and
 Use 'help' for the command list, and 'syntax_h <command>' for a command's full options.
 
 Until I can be bothered to implement some kind of 'mousetrap' command, uninstalling ratsniffer is generally pretty easy. You delete the main ratt folder, then delete the copies it makes of itself using the commands below. It's also worth noting that uninstalling ratsniffer does NOT uninstall any sort of configuration you've done using the tools.
+
+
 sudo rm /usr/local/bin/ratsniffer
-sudo rm -r /var/backups/ratsniffer_backups        # optional: your firewall backups, can keep these if you want
+
+
+sudo rm -r /var/backups/ratsniffer_backups # optional: your firewall backups, can keep these if you want
+
+
 rm -r ~/ratsniffer_captures        # optional: your captures
 
 
