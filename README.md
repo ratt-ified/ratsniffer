@@ -21,6 +21,8 @@ Ratsniffer will only run EXPLICITLY on Ubuntu/Debian and - likely - distros deri
 Ratsniffer installs a couple packages on launch and also creates a root-owned copy of itself to /usr/local/bin, that way it can be run simply with 'sudo ratsniffer' rather than having to run the bash file every time.
 The packages being installed can be found in the REQUIRED_PACKAGES variable or viewed with the 'credits' command.
 
+To update Ratsniffer, run the newly installed bash script and delete the old one. The files will be replaced and the 'sudo ratsniffer' shortcut will stay the same. This can also downgrade. Rules, backups and captures all remain regardless.
+
 
 Be careful when enabling firewall over SSH. If no SSH rule exists, you can - and likely will - lock yourself out. Ratsniffer does warn you, but it's worth double-checking with 'fwc -a 22' first.
 
