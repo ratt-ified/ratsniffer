@@ -7,7 +7,7 @@ Ratsniffer is a user-friendly bash script designed to assist with firewall confi
 It essentially works as a 'hub' rather than its own independent tool, allowing complex and long-dragging commands to be simplified in a clean, tidy, and readable format, allowing versatility to both casual users trying to get into networking and more advanced users configuring a firewall.
 
 
-Use 'help' to get started. If the tool seems relatively incomplete, that's because it is. Version 0 "Rabid" serves more as a beta test launch, and feedback is not only appreciated but also welcomed.
+Use 'help' to get started. If the tool seems relatively incomplete, that's because it is. Version 0 "Rabid" serves more as a beta test launch, and feedback is not only appreciated but also welcomed. Leave it as a friendly comment of what you think would be interesting, needed or otherwise cool to have.
 
 
 For first launch, run it as 'sudo bash ./ratsniffer.sh'
@@ -19,7 +19,7 @@ For first launch, run it as 'sudo bash ./ratsniffer.sh'
 
 Ratsniffer will only run EXPLICITLY on Ubuntu/Debian and - likely - distros derived from these sources.
 Ratsniffer installs a couple packages on launch and also creates a root-owned copy of itself to /usr/local/bin, that way it can be run simply with 'sudo ratsniffer' rather than having to run the bash file every time.
-The packages being installed can be found in the REQUIRED_PACKAGES variable.
+The packages being installed can be found in the REQUIRED_PACKAGES variable or viewed with the 'credits' command.
 
 
 Be careful when enabling firewall over SSH. If no SSH rule exists, you can - and likely will - lock yourself out. Ratsniffer does warn you, but it's worth double-checking with 'fwc -a 22' first.
@@ -30,6 +30,12 @@ Be careful when enabling firewall over SSH. If no SSH rule exists, you can - and
 'fwc --backup' saves your firewall rules to /var/backups/ratsniffer_backups (root-only), and 'fwc --restore' lists or restores them.
 
 Use 'help' for the command list, and 'syntax_h <command>' for a command's full options.
+
+Until I can be bothered to implement some kind of 'mousetrap' command, uninstalling ratsniffer is generally pretty easy. You delete the main ratt folder, then delete the copies it makes of itself using the commands below. It's also worth noting that uninstalling ratsniffer does NOT uninstall any sort of configuration you've done using the tools.
+sudo rm /usr/local/bin/ratsniffer
+sudo rm -r /var/backups/ratsniffer_backups        # optional: your firewall backups, can keep these if you want
+rm -r ~/ratsniffer_captures        # optional: your captures
+
 
 ## LICENSE
 
