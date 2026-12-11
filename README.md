@@ -48,7 +48,7 @@ rm -r ~/ratsniffer_captures        # optional: your captures
 ## LICENSE
 
 
-This GitHub project is licensed under GPL-3.0, see LICENSE. To tl;dr, use and modify the project if you want, but credit me. Any version you share must stay open source under GPL-3.0. It isn't exactly fair if Mousesmeller is closed source, is it?
+This GitHub project is licensed under GPL-3.0, see LICENSE. To tl;dr, use and modify the project if you want, but credit me (or, rather, link back to ratsniffer). Any version you share must stay open source under GPL-3.0. It isn't exactly fair if Mousesmeller is closed source, is it?
 
 
 
