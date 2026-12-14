@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 
 
+# essential/key start-up variables + self-install
+
+
 script_path="$(readlink -f "$0")"
 install_path="/usr/local/bin/ratsniffer"
 
@@ -8,6 +11,8 @@ real_user="${SUDO_USER:-$USER}"
 real_home=$(getent passwd "$real_user" | cut -d: -f6)
 capture_dir="$real_home/ratsniffer_captures"
 backup_dir="/var/backups/ratsniffer_backups"
+last_backup=""
+
 
 [ -L "$capture_dir" ] && { echo "capture_dir is a symlink, refusing to continue"; exit 1; }
 mkdir -p "$capture_dir"
@@ -17,9 +22,9 @@ mkdir -p "$capture_dir"
 clear
 root_perms=$EUID
 local_ip=$(ip -4 -br a show up | grep -v '^lo' | awk '{print $3}' | cut -d/ -f1 | head -n 1)
-version_num="0.4"
+version_num="0.5"
 version_name="Rabid"
-last_updated="10/12/2026"
+last_updated="14/12/2026"
 improper_syntax_msg="Incorrect syntax, use help or syntax for usage - syntax_h (cmdname)"
 
 
@@ -32,6 +37,8 @@ if [ "$root_perms" -eq 0 ]; then
     fi
 fi
 
+
+## ratsniffer below
 
 
 show_banner() {
@@ -57,6 +64,7 @@ EOF
   splash=$(/usr/games/fortune -s 2>/dev/null)
   echo "$splash"
   echo ""
+  echo ""
 if [ "$root_perms" -ne 0 ]; then
 		echo "WARNING - Ratsniffer was not ran as root, some commands might not work as intended or might not work at all. Please rerun the script with Sudo or as a superuser."
 	fi
@@ -75,6 +83,31 @@ cat <<EOF
 
 EOF
 }
+
+
+
+
+
+changelog() {
+cat <<EOF
+
+version: $version_num ($version_name)
+last updated: $last_updated
+
+
+- -d and --restore both trigger fw_backup before changing rules, just incase
+    - cant ever be too safe, and any clutter can be manually deleted from the folder itself
+- new commands:
+    - added fwc --default <allow> and <deny> (allow = allow all incoming traffic except anything explicitly blocked || deny = deny all incoming traffic except anything explicitly allowed)
+    - added whyport <port> diagnostic tool
+    - added some qol commands so u dont have to hop in and out of ratsniffer
+        - ping
+        - trace
+        - dns
+    - added a deadman for some commands (that way you dont accidentally lock yourself out)
+EOF
+}
+
 
 
 check_value() {
@@ -181,7 +214,7 @@ dest="$backup_dir/ufw_${timestamp}"
 mkdir -p "$dest" || return
 chmod 700 "$backup_dir"
 cp /etc/ufw/user.rules /etc/ufw/user6.rules "$dest"/ || return
-
+last_backup="$dest" ## remember to add for dead-man's switch
 echo "Backup saved to: $dest"
 }
 
@@ -213,13 +246,97 @@ fi
 
 read -rp "Restore $1? Current rules will be replaced. (y/N) " answer
 case "$answer" in
-y|Y) cp "$src"/user.rules "$src"/user6.rules /etc/ufw || return
-ufw reload
-echo "Restored $1" ;;
+y|Y) fw_backup
+ cp "$src"/user.rules "$src"/user6.rules /etc/ufw || return
+ ufw reload
+ echo "Restored $1"
+ deadman ;;
 *) echo "Cancelled, rules unchanged." ;;
 esac
 }
 
+trace_host() {
+local host amount
+read -r host amount <<< "$1"
+
+check_value "$host" || return
+
+if [ -z "$amount" ]; then
+tracepath -m 15 "$host"
+else
+tracepath -m "$amount" "$host"
+fi
+}
+
+
+deadman() {
+local answer revert="$1"
+
+if [ -z "$revert" ]; then
+if [ -z "$last_backup" ]; then
+echo "No backup to revert to, skipping the dead-man switch."
+return
+fi
+revert="cp '$last_backup/user.rules' '$last_backup/user6.rules' /etc/ufw/ ** /usr/sbin/ufw reload"
+fi
+
+systemctl stop ratsniffer-revert.timer 2>/dev/null
+systemd-run --quiet --collect --on-active=32 --unit=ratsniffer-revert /bin/sh -c "$revert"
+
+echo "WARNING: If this change cut you off, it will be undone automatically."
+read -t 30 -rp "Type 'keep' or 'k' within 30 seconds to keep it: " answer
+
+case "$answer" in
+keep|k) systemctl stop ratsniffer-revert.timer
+echo "Change kept." ;;
+*) echo ""
+echo "Not confirmed, reverting in a few seconds. . ." ;;
+esac
+
+}
+
+ping_host() {
+## not desperately needed, but handy
+## means u wont have to switch out of ratsniffer
+local host amount
+read -r host amount <<< "$1"
+
+
+check_value "$host" || return
+if [ -z "$amount" ]; then
+ping -c 4 "$host"
+else
+ping -c "$amount" "$host"
+fi
+}
+
+
+
+
+
+dns_grab() {
+local name="$1" result
+
+check_value "$name" || return
+result=$(getent hosts "$name")
+
+v4=$(getent ahostsv4 "$name" | awk '{print $1}' | sort -u)
+v6=$(getent ahostsv6 "$name" | awk '{print $1}' | sort -u)
+
+if [ -z "$v4" ] && [ -z "$v6" ]; then
+echo "Couldn't resolve $name -- Run 'doctor' and check DNS is set up correctly"
+return
+else
+echo "ipv4"
+echo ""
+echo "$v4"
+echo ""
+echo "ipv6"
+echo ""
+echo "$v6"
+fi
+
+}
 
 
 
@@ -242,6 +359,36 @@ head -n 10
 }
 
 
+why_port() {
+local port="$1" listening allowed # bash syntax is the bane of my existence
+check_value "$port" || return
+
+ss -tuln | grep -q ":$port "
+listening=$?
+doc_line $listening "something listening on $port" "start the service that should use port $port"
+
+ufw show added | grep -qiE "allow $port($|/| )|port $port($| )" ||
+ufw status verbose | grep -q "allow (incoming)"
+allowed=$?
+doc_line $allowed "firewall allows $port" "fwc -a $port (or fwc -A <ip> $port)"
+
+case "$listening$allowed" in
+00) echo "-> Something's running on $port and the firewall allows it."
+echo " Fix: Check the connecting device, typo in the IP, or if a service is only running on 127.0.0.1" ;;
+01) echo "-> Something's running on $port, but the firewall is blocking it."
+echo " Fix: fwc -a $port (or fwc -A <ip> $port for only one device)" ;;
+10) echo "-> Nothing is running on $port, but the firewall is fine."
+echo " Fix: The program either crashed, failed to start, is running on a different port, or isn't running at all. Attempt to start the program, check the logs/status of the program, or check which port it's running on." ;;
+11) echo "-> Nothing is running on $port, and the firewall is blocking it."
+echo " Fix: Start the program first, then allow the port with fwc -a $port (or fwc -A <ip> $port)" ;;
+*) echo "-> Couldn't check port $port properly (one of the checks hit an error)"
+echo " Fix: Try running doctor to make sure ufw and ss are working." ;;
+esac
+
+}
+
+
+
 
 version_paste() {
  echo "${pink}Version: $version_num ($version_name)${reset}"
@@ -250,12 +397,17 @@ version_paste() {
 
 
 help_list() {
+# formatting here is weird but im not changing it
+
+
+## note to self: change to an EOF at some point
+
  echo "Key = (cmd name) / (other cmd names) - (cmd explanation) - (cmd syntax)|(other cmd names) (any other specific args, such as -a or -h)"
  echo ""
  echo "Help - Shows a helpful list of commands - help"
+ echo "Changelog - Shows the changelog for your version  of Ratsniffer - changelog"
  echo "Version - Shows the listed version number and name for Ratsniffer - version"
  echo "Exit / Quit - Exits out of Ratsniffer - exit|quit"
- echo "Status - Generic firewall status command (DEPRECATED: Use fwc --list) - status"
  echo "Netstat / Show ports - Does what it says on the tin - netstat|ports (-a = Advanced)"
  echo "My IP - Shows your own IPs, helpful if you use tailscale for SSH - ips|ip|myip"
  echo "Port Sniffing / Sniff - Sniffs network traffic on a selected port, works well with netstat - sniff <portnumber> [-s]"
@@ -267,7 +419,11 @@ help_list() {
  echo "Credits - Shows the credits - credits"
  echo "Port Cheatsheet - Loads a helpful 'cheatsheet' for ports - portsheet"
  echo "Doctor - A general diagnosis command for networking - doctor"
-
+ echo "Port Diagnostics - Doctor, but for a specific port pretty much - whyport <port>"
+ echo "DNS resolve - Resolves the IP address for a website - dns <domain/url/website>"
+ echo "Ping - Pings an ip address four times, added just for QoL - ping <ip> [how many times]"
+ echo "Trace - Trace each 'hop' on a network to reach a desired domain - trace <domain/url/website> [how many times]"
+ echo "Whyport - Diagnoses why a port can't be reached (is it running, allowed, etc etc) - whyport <port>"
 }
 
 
@@ -294,6 +450,9 @@ fi
 }
 
 
+## firewall stuff here
+## saves you from scrolling too far
+
 firewall_allow_and_block() {
 local flag port extra answer
 read -r flag port extra <<< "$1"
@@ -306,13 +465,16 @@ read -r flag port extra <<< "$1"
         -a) check_value "$port" || return
 	    ufw allow "$port" ;;
 	-b) check_value "$port" || return
-	    ufw deny "$port" ;;
+	    fw_backup
+	    ufw deny "$port" && deadman ;;
 	-B) check_value "$port" || return
+	    [ -n "$extra" ] && { check_value "$extra" || return; }
+	    fw_backup
 	    if [ -z "$extra" ]; then
 	    ufw insert 1 deny from "$port"
 	    else
 	    ufw insert 1 deny from "$port" to any port "$extra"
-	    fi ;;
+	    fi && deadman ;;
 	-A) check_value "$port" || return
 	    if [ -z "$extra" ]; then
 	    ufw insert 1 allow from "$port"
@@ -320,7 +482,8 @@ read -r flag port extra <<< "$1"
 	    ufw insert 1 allow from "$port" to any port "$extra"
 	    fi ;;
 	-d) check_value "$port" || return
-	    ufw delete "$port" ;;
+	    fw_backup
+	    ufw delete "$port" && deadman ;;
 	--enable) ssh_check_fwc ;;
 	--disable) read -rp "Disable the firewall? (y/N) " answer
 		   case "$answer" in
@@ -340,11 +503,31 @@ read -r flag port extra <<< "$1"
         --restore) fw_restore "$port" ;;
 	--list) ufw status numbered ;;
 	--limit) check_value "$port" || return
+	[ -n "$extra" ] && { check_value "$extra" || return; }
+	fw_backup
 	if [ -z "$extra" ]; then
 	ufw limit "$port"
 	else
 	ufw insert 1 limit from "$port" to any port "$extra"
-	fi ;;
+	fi
+	deadman ;;
+	--default) check_value "$port" || return
+		case "$port" in
+		deny) read -rp "Deny all incoming traffic except anything explicitly allowed? (Y/N) " answer
+		      case "$answer" in
+		      Y|y) ufw default deny incoming && deadman "/usr/sbin/ufw default allow incoming" ;;
+		      N|n) echo "Operation cancelled. No rules changed." ;;
+		      *) echo "Unknown option -- No rules changed." ;;
+		      esac ;;
+		allow) read -rp "Allow all incoming traffic except anything explicitly blocked? (Y/N) " answer
+		       case "$answer" in
+		       Y|y)fw_backup
+		           ufw default allow incoming ;;
+		       N|n) echo "Operation cancelled. No rules changed." ;;
+		       *) echo "Unknown option -- No rules changed." ;;
+		       esac ;;
+		*) echo "Unknown option: $port (try: fwc --default allow or fwc --default deny)" ;;
+		esac ;;
         "") echo "$improper_syntax_msg"   ;;  # empty line, just re-prompt ;;
         *)     echo "Unknown argument: $flag, check syntax_h" ;;
     esac
@@ -420,7 +603,7 @@ ssh_check_fwc() {
 if ! ufw show added | grep -qiE "port 22($| )|allow 22($|/| )|ssh|tailscale0"; then
 	echo "WARNING: no SSH rule found, you may lose remote access if that's what you're using!"
 fi
-ufw enable
+ufw enable && deadman "/usr/sbin/ufw disable"
 }
 
 
@@ -438,7 +621,7 @@ echo "Key:"
 echo "(cmd arg) <required> [not required arg]"
 echo ""
 case "$cmd_help" in
-fwc) echo "Syntax: -a <port> (allow) // -b <port> (block) // -d <rule> ((firewall rules can be found by using fwc --list)) (delete) // --enable (enable firewall) // --disable (disable firewall) // --enablelogs (enables firewall logs) // --disablelogs (disables firewall logs) // --loglevel <low|medium|high> // --logs [top] (lets you view top offenders) // -B <ipaddress> [port] (blocks ip, all ports or just one) // -A <ip> [port] (allows ip, all ports or just one) // --backup (Backs up your firewall config rules) // --restore (Restores from listed backups, could also be used to import rulesets so long as it has both ipv4 and 6 provided) // --list (replaces 'status' cmd, lists firewall rules) // --limit [ip] <port> (rate-limits a specific port or ip)" ;;
+fwc) echo "Syntax: -a <port> (allow) // -b <port> (block) // -d <rule> ((firewall rules can be found by using fwc --list)) (delete) // --enable (enable firewall) // --disable (disable firewall) // --enablelogs (enables firewall logs) // --disablelogs (disables firewall logs) // --loglevel <low|medium|high> // --logs [top] (lets you view top offenders) // -B <ipaddress> [port] (blocks ip, all ports or just one) // -A <ip> [port] (allows ip, all ports or just one) // --backup (Backs up your firewall config rules) // --restore (Restores from listed backups, could also be used to import rulesets so long as it has both ipv4 and 6 provided) // --list (replaces 'status' cmd, lists firewall rules) // --limit [ip] <port> (rate-limits a specific port or ip) // --default <allow / deny> (configures default firewall rule, allow = everything not blocked can come in, deny = everything is blocked except specific rules)" ;;
 sniff) echo "Syntax: sniff <port> // sniff <port> -s (saves to ~/ratsniffer_captures, read with readcap)" ;;
 ports) echo "Syntax: ports // ports -a (shows programs)" ;;
 conns)echo "Syntax: conns // conns -a (shows programs)" ;;
@@ -516,7 +699,7 @@ EOF
 
 
 needs_root() {
-
+# ratsniffer's golden child
 if [ "$root_perms" -ne 0 ]; then
                 echo "WARNING - This command requires root to run. Rerun ratsniffer with 'sudo ratsniffer' to run as root."
 		return 1
@@ -527,6 +710,8 @@ return 0
 
 
 ratt_mascot_gallery() {
+# just something nice to have really
+
 local num
 read -r num <<< "$1"
 
@@ -558,7 +743,7 @@ show_banner
 
 ##fetch any missing dependencies
 PACKAGES_TO_INSTALL=""
-REQUIRED_PACKAGES="ufw tcpdump iproute2 fortune-mod iputils-ping"
+REQUIRED_PACKAGES="ufw tcpdump iproute2 fortune-mod iputils-ping iputils-tracepath"
 
 for pkg in $REQUIRED_PACKAGES; do
 	if ! dpkg -s "$pkg" &> /dev/null; then
@@ -579,7 +764,6 @@ while true; do
     case "$cmd" in
         help)  help_list ;;
         version) version_paste ;;
-	status) echo "Deprecated command: try fwc --list" ;;
         sniff) needs_root && sniff_port_func "$args" ;;
         netstat|ports) show_ports "$args" ;;
         ips|ip|myip) ip -4 -br a ;;
@@ -593,6 +777,11 @@ while true; do
 	credits) show_credits ;;
 	portsheet) port_cheatsheet ;;
 	doctor) needs_root && showDoctor ;;
+	whyport) needs_root && why_port "$args" ;;
+	dns) dns_grab "$args" ;;
+	trace) trace_host "$args" ;;
+	ping) ping_host "$args" ;;
+	changelog) changelog ;;
         exit|quit) break ;;
         "")    ;;  # empty line, just re-prompt
         *)     echo "Unknown command: $cmd" ;;
