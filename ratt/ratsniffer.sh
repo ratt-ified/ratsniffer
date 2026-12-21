@@ -318,7 +318,7 @@ revert="cp '$last_backup/user.rules' '$last_backup/user6.rules' /etc/ufw/ && /us
 fi
 
 systemctl stop ratsniffer-revert.timer 2>/dev/null
-systemd-run --quiet --collect --on-active=22 --unit=ratsniffer-revert /bin/sh -c "$revert"
+systemd-run --quiet --collect --on-active=22 --timer-property=AccuracySec=1s --unit=ratsniffer-revert /bin/sh -c "$revert"
 
 echo "WARNING: If this change cut you off, it will be undone automatically."
 read -t 20 -rp "Type 'keep' or 'k' within 20 seconds to keep it: " answer
