@@ -22,9 +22,9 @@ mkdir -p "$capture_dir"
 clear
 root_perms=$EUID
 local_ip=$(ip -4 -br a show up | grep -v '^lo' | awk '{print $3}' | cut -d/ -f1 | head -n 1)
-version_num="0.5"
+version_num="0.6"
 version_name="Rabid"
-last_updated="14/12/2026"
+last_updated="21/12/2026"
 improper_syntax_msg="Incorrect syntax, use help or syntax for usage - syntax_h (cmdname)"
 
 
@@ -94,17 +94,25 @@ cat <<EOF
 version: $version_num ($version_name)
 last updated: $last_updated
 
+changelog:
 
-- -d and --restore both trigger fw_backup before changing rules, just incase
-    - cant ever be too safe, and any clutter can be manually deleted from the folder itself
-- new commands:
-    - added fwc --default <allow> and <deny> (allow = allow all incoming traffic except anything explicitly blocked || deny = deny all incoming traffic except anything explicitly allowed)
-    - added whyport <port> diagnostic tool
-    - added some qol commands so u dont have to hop in and out of ratsniffer
-        - ping
-        - trace
-        - dns
-    - added a deadman for some commands (that way you dont accidentally lock yourself out)
+- added ctrlc_on and ctrlc_off to prevent ctrl+c ending ratsniffer in certain commands
+- final update/fixes before v1, ensures it'll be a stable launch
+- added check_port to make sure a port is actually a valid port before doing anything with it
+- typing an empty line in syntax_h now presents the available options for syntax_h
+- fixed the deadman switch not working properly
+- removed the deprecated status command
+- added needs_root to readcap, conns and sshlog
+    - reasoning: if writing them needs root, reading them should too
+    - besides you're meant to use this tool in sudo anyway
+- readcap now reads captures as the user, not root
+- new cmd stuff
+    - fwc --status (gives a full, detailed look at firewall setup) (plans to deprecate fwc --list)
+        - includes:
+        - firewall status - active/disabled
+        - logging - on/off, low/medium/high
+        - default - deny/allow incoming, deny/allow outgoing, enabled/disabled routed
+
 EOF
 }
 
@@ -146,6 +154,31 @@ fi
 }
 
 
+
+check_port() {
+local num="${1%%/*}"
+
+case "$num" in
+""|*[!0-9]*) return 0 ;;
+esac
+
+[ "${#num}" -gt 5 ] && { echo "Invalid port: $num must be between 1 and 65535"; return 1; }
+
+if [ "$num" -lt 1 ] || [ "$num" -gt 65535 ]; then
+echo "Invalid port: $num must be between 1 and 65535"
+return 1
+else
+return 0
+fi
+
+}
+
+
+
+
+
+
+
 readCaptureSniff() {
 local name option file
 read -r name option <<< "$1"
@@ -169,9 +202,9 @@ return
 fi
 
 if [ "$option" = "-x" ]; then
-tcpdump -r "$file" -n -X 2>/dev/null | less
+sudo -u "$real_user" tcpdump -r "$file" -n -X 2>/dev/null | less
 else
-tcpdump -r "$file" -n 2>/dev/null | less
+sudo -u "$real_user" tcpdump -r "$file" -n 2>/dev/null | less
 fi
 
 }
@@ -255,18 +288,22 @@ y|Y) fw_backup
 esac
 }
 
+
+
 trace_host() {
 local host amount
 read -r host amount <<< "$1"
 
 check_value "$host" || return
-
+ctrlc_on
 if [ -z "$amount" ]; then
 tracepath -m 15 "$host"
 else
 tracepath -m "$amount" "$host"
 fi
+ctrlc_off
 }
+
 
 
 deadman() {
@@ -277,14 +314,14 @@ if [ -z "$last_backup" ]; then
 echo "No backup to revert to, skipping the dead-man switch."
 return
 fi
-revert="cp '$last_backup/user.rules' '$last_backup/user6.rules' /etc/ufw/ ** /usr/sbin/ufw reload"
+revert="cp '$last_backup/user.rules' '$last_backup/user6.rules' /etc/ufw/ && /usr/sbin/ufw reload"
 fi
 
 systemctl stop ratsniffer-revert.timer 2>/dev/null
-systemd-run --quiet --collect --on-active=32 --unit=ratsniffer-revert /bin/sh -c "$revert"
+systemd-run --quiet --collect --on-active=22 --unit=ratsniffer-revert /bin/sh -c "$revert"
 
 echo "WARNING: If this change cut you off, it will be undone automatically."
-read -t 30 -rp "Type 'keep' or 'k' within 30 seconds to keep it: " answer
+read -t 20 -rp "Type 'keep' or 'k' within 20 seconds to keep it: " answer
 
 case "$answer" in
 keep|k) systemctl stop ratsniffer-revert.timer
@@ -362,6 +399,8 @@ head -n 10
 why_port() {
 local port="$1" listening allowed # bash syntax is the bane of my existence
 check_value "$port" || return
+check_port "$port" || return
+
 
 ss -tuln | grep -q ":$port "
 listening=$?
@@ -422,9 +461,20 @@ help_list() {
  echo "Port Diagnostics - Doctor, but for a specific port pretty much - whyport <port>"
  echo "DNS resolve - Resolves the IP address for a website - dns <domain/url/website>"
  echo "Ping - Pings an ip address four times, added just for QoL - ping <ip> [how many times]"
- echo "Trace - Trace each 'hop' on a network to reach a desired domain - trace <domain/url/website> [how many times]"
- echo "Whyport - Diagnoses why a port can't be reached (is it running, allowed, etc etc) - whyport <port>"
+ echo "Trace - Trace each 'hop' on a network to reach a desired domain - trace <domain/url/website> [how many times / max hops]"
 }
+
+## trap ctrl+c to closeo ut of a command like sniff, rather than closing out of ratsniffer entirely
+## which is annoying :(
+
+ctrlc_on() {
+trap 'echo' INT
+}
+
+ctrlc_off() {
+trap - INT
+}
+
 
 
 show_ports() {
@@ -463,8 +513,10 @@ read -r flag port extra <<< "$1"
 
     case "$flag" in
         -a) check_value "$port" || return
+	    check_port "$port" || return
 	    ufw allow "$port" ;;
 	-b) check_value "$port" || return
+	    check_port "$port" || return
 	    fw_backup
 	    ufw deny "$port" && deadman ;;
 	-B) check_value "$port" || return
@@ -528,6 +580,7 @@ read -r flag port extra <<< "$1"
 		       esac ;;
 		*) echo "Unknown option: $port (try: fwc --default allow or fwc --default deny)" ;;
 		esac ;;
+	--status) ufw status verbose ;;
         "") echo "$improper_syntax_msg"   ;;  # empty line, just re-prompt ;;
         *)     echo "Unknown argument: $flag, check syntax_h" ;;
     esac
@@ -614,6 +667,9 @@ read -r cmd_help <<< "$1"
 if [ -z "$cmd_help" ]; then
 echo "Incorrect Syntax - use 'syntax_h (cmdname)' and any command from 'help' that requires further arguments."
 echo "If you did type a valid command, it's likely that it doesn't require any further arguments. Worth a check."
+echo ""
+echo "Available commands: fwc // sniff // ports // conns // readcap"
+echo ""
 return
 fi
 
@@ -621,7 +677,7 @@ echo "Key:"
 echo "(cmd arg) <required> [not required arg]"
 echo ""
 case "$cmd_help" in
-fwc) echo "Syntax: -a <port> (allow) // -b <port> (block) // -d <rule> ((firewall rules can be found by using fwc --list)) (delete) // --enable (enable firewall) // --disable (disable firewall) // --enablelogs (enables firewall logs) // --disablelogs (disables firewall logs) // --loglevel <low|medium|high> // --logs [top] (lets you view top offenders) // -B <ipaddress> [port] (blocks ip, all ports or just one) // -A <ip> [port] (allows ip, all ports or just one) // --backup (Backs up your firewall config rules) // --restore (Restores from listed backups, could also be used to import rulesets so long as it has both ipv4 and 6 provided) // --list (replaces 'status' cmd, lists firewall rules) // --limit [ip] <port> (rate-limits a specific port or ip) // --default <allow / deny> (configures default firewall rule, allow = everything not blocked can come in, deny = everything is blocked except specific rules)" ;;
+fwc) echo "Syntax: -a <port> (allow) // -b <port> (block) // -d <rule> ((firewall rules can be found by using fwc --list)) (delete) // --enable (enable firewall) // --disable (disable firewall) // --enablelogs (enables firewall logs) // --disablelogs (disables firewall logs) // --loglevel <low|medium|high> // --logs [top] (lets you view top offenders) // -B <ipaddress> [port] (blocks ip, all ports or just one) // -A <ip> [port] (allows ip, all ports or just one) // --backup (Backs up your firewall config rules) // --restore (Restores from listed backups, could also be used to import rulesets so long as it has both ipv4 and 6 provided) // --list (replaces 'status' cmd, lists firewall rules) // --limit [ip] <port> (rate-limits a specific port or ip) // --default <allow / deny> (configures default firewall rule, allow = everything not blocked can come in, deny = everything is blocked except specific rules) // --status (expanded version of --list, shows firewall status, logging, and default rules)" ;;
 sniff) echo "Syntax: sniff <port> // sniff <port> -s (saves to ~/ratsniffer_captures, read with readcap)" ;;
 ports) echo "Syntax: ports // ports -a (shows programs)" ;;
 conns)echo "Syntax: conns // conns -a (shows programs)" ;;
@@ -771,9 +827,9 @@ while true; do
 	fwc) needs_root && firewall_allow_and_block "$args" ;;
 	ratt) ratt_mascot_gallery "$args" ;;
 	qwertyuiop|qwerty|asdfghjkl|zxcvbnm) echo "Bored? Try the 'ratt' command!" ;;
-	sshlog|sshlogs) ssh_log ;;
-	conns) show_conns "$args" ;;
-	readcap) readCaptureSniff "$args" ;;
+	sshlog|sshlogs) needs_root && ssh_log ;;
+	conns) needs_root && show_conns "$args" ;;
+	readcap) needs_root && readCaptureSniff "$args" ;;
 	credits) show_credits ;;
 	portsheet) port_cheatsheet ;;
 	doctor) needs_root && showDoctor ;;
